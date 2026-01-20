@@ -1,494 +1,105 @@
-# 🏗️ ARQUITETURA E DIAGRAMAS - SForge1 v2.0
+# Arquitetura e Diagramas - SForge1
 
-## 📐 Diagrama de Arquitetura Geral
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                     COGNITOLINK v2.0                            │
-│                  (Streamlit Frontend)                           │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                 │
-│  ┌─────────────────────────────────────────────────────────┐   │
-│  │ INTERFACE CAMADAS                                       │   │
-│  ├─────────────────────────────────────────────────────────┤   │
-│  │                                                         │   │
-│  │  1. ENTRADA DE REQUISITOS                              │   │
-│  │     ├─ cognitolink.py (linhas 107-130)                │   │
-│  │     ├─ Form vazio + validação                          │   │
-│  │     └─ Help text + emojis                              │   │
-│  │                                                         │   │
-│  │  2. CENTRAL DE APROVAÇÕES                              │   │
-│  │     ├─ cognitolink.py (linhas 159-280)                │   │
-│  │     ├─ Abas: Pendentes, Aprovadas, Rejeitadas         │   │
-│  │     ├─ Editor de proposta incorporado                 │   │
-│  │     └─ Botões: Aprovar, Rejeitar, Editar             │   │
-│  │                                                         │   │
-│  │  3. GESTÃO DE PROJETOS                                 │   │
-│  │     ├─ cognitolink.py (linhas 773-950)                │   │
-│  │     ├─ Métricas em cards                               │   │
-│  │     ├─ Abas: Detalhes, Proposta, Editar              │   │
-│  │     └─ Editor unificado                                │   │
-│  │                                                         │   │
-│  └─────────────────────────────────────────────────────────┘   │
-│                                                                 │
-│  ┌─────────────────────────────────────────────────────────┐   │
-│  │ TEMA E ESTILO (streamlit_theme.py)                     │   │
-│  ├─────────────────────────────────────────────────────────┤   │
-│  │ ├─ apply_custom_theme()                                 │   │
-│  │ ├─ CSS customizado para Streamlit                      │   │
-│  │ ├─ format_currency(), format_status()                  │   │
-│  │ └─ create_card() e funções de animação                 │   │
-│  └─────────────────────────────────────────────────────────┘   │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
-                             │
-                    ┌────────┴────────┐
-                    │                 │
-                    ↓                 ↓
-         ┌────────────────┐  ┌───────────────────┐
-         │ STREAMLIT CSS  │  │ Imports:          │
-         ├────────────────┤  ├───────────────────┤
-         │ style.css      │  │ - MOAI Backend    │
-         │ (~400 linhas)  │  │ - data_models.py  │
-         │                │  │ - llm_simulator   │
-         │ ✨ Gradients   │  │ - streamlit_theme │
-         │ ✨ Animações   │  └───────────────────┘
-         │ ✨ Cores       │
-         └────────────────┘
-```
-
----
-
-## 🔄 Fluxo de Geração de Proposta (Validação 3 Camadas)
+## Visao Geral
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  USUÁRIO                                                    │
-│  Preenche formulário em CognitoLink                        │
-└────────────────────┬────────────────────────────────────────┘
-                     │
-                     ↓ (req_data: dict com strings)
-         ┌───────────────────────────┐
-         │ CAMADA 1: STREAMLIT       │
-         ├───────────────────────────┤
-         │ cognitolink.py            │
-         │ linhas: 115-140           │
-         │                           │
-         │ ✓ Validação local         │
-         │ ✓ Verifica obrigatórios   │
-         │ ✓ Exibe erro se vazio     │
-         │ ✓ .strip() para limpeza   │
-         └────────┬──────────────────┘
-                  │ (req_data válido)
-                  ↓
-         ┌───────────────────────────┐
-         │ CAMADA 2: ANP AGENT       │
-         ├───────────────────────────┤
-         │ agent_anp.py              │
-         │ linhas: 90-106            │
-         │                           │
-         │ ✓ generate_proposal()     │
-         │ ✓ Processa com LLM        │
-         │ ✓ Cria dict com None      │
-         │ ✓ Converte None → ""      │
-         │   ("field" or "")         │
-         │                           │
-         │ Retorna dict garantindo:  │
-         │ {"title": str,            │
-         │  "description": str,      │
-         │  ...}                     │
-         └────────┬──────────────────┘
-                  │ (proposal_dict: todas strings)
-                  ↓
-         ┌───────────────────────────┐
-         │ CAMADA 3: MOAI BACKEND    │
-         ├───────────────────────────┤
-         │ MOAI.py                   │
-         │ linhas: 314-327           │
-         │                           │
-         │ ✓ create_proposal()       │
-         │ ✓ Recebe dict do ANP      │
-         │ ✓ Usa fallback: value or ""
-         │ ✓ Cria objeto Proposal    │
-         │                           │
-         │ Validações finais:        │
-         │ - title: str (obrigatório)│
-         │ - description: str        │
-         │ - problem_understanding:  │
-         │   str (obrigatório)       │
-         │ ... (todos strings)       │
-         └────────┬──────────────────┘
-                  │ (Proposal validado por Pydantic)
-                  ↓
-         ┌───────────────────────────┐
-         │ PYDANTIC VALIDATION       │
-         ├───────────────────────────┤
-         │ data_models.py            │
-         │ Proposal model            │
-         │                           │
-         │ ✓ Valida tipos            │
-         │ ✓ Rejeita None para str   │
-         │ ✓ Aceita apenas strings   │
-         │                           │
-         │ ✅ Validação PASSA        │
-         └────────┬──────────────────┘
-                  │ (Proposal armazenado)
-                  ↓
-         ┌───────────────────────────┐
-         │ BANCO DE DADOS            │
-         ├───────────────────────────┤
-         │ synapse_forge.db          │
-         │ (SQLite)                  │
-         │                           │
-         │ ✓ Insere Proposal         │
-         │ ✓ Retorna ID              │
-         └────────┬──────────────────┘
-                  │ (Proposta salva)
-                  ↓
-         ┌───────────────────────────┐
-         │ STREAMLIT RESPOSTA        │
-         ├───────────────────────────┤
-         │ cognitolink.py            │
-         │ linhas: 140-145           │
-         │                           │
-         │ ✅ Proposta gerada!       │
-         │ → Redirecionado para      │
-         │   Central de Aprovações   │
-         └───────────────────────────┘
+│                      CognitoLink (UI)                       │
+│  Streamlit: dashboard, requisitos, aprovacoes, relatorios   │
+└───────────────────────────┬─────────────────────────────────┘
+                            │
+                            ▼
+┌─────────────────────────────────────────────────────────────┐
+│                 MOAI (SynapseForgeBackend)                  │
+│  Orquestracao de agentes, persistencia, logs e automacoes   │
+└───────────────┬──────────────────────────┬──────────────────┘
+                │                          │
+                ▼                          ▼
+┌───────────────────────────┐   ┌─────────────────────────────┐
+│     Agentes de IA          │   │   Persistencia (SQLite)     │
+│ ARA/AAD/AGP/ANP/ADE-X/... │   │     synapse_forge.db         │
+└───────────────────────────┘   └─────────────────────────────┘
+                │
+                ▼
+┌───────────────────────────┐
+│   LLM (Ollama local)       │
+└───────────────────────────┘
 ```
 
----
-
-## 📊 Estrutura de Tabelas (Banco de Dados)
-
-```txt
-┌──────────────────────────────────────────────┐
-│         SYNAPSE_FORGE.DB (SQLite3)           │
-├──────────────────────────────────────────────┤
-│                                              │
-│  ┌─ TABLE: proposals                        │
-│  │  ├─ id: UUID (PK)                        │
-│  │  ├─ title: VARCHAR                       │
-│  │  ├─ description: TEXT                    │
-│  │  ├─ problem_understanding_moai: TEXT     │
-│  │  ├─ solution_proposal_moai: TEXT         │
-│  │  ├─ scope_moai: TEXT                     │
-│  │  ├─ technologies_suggested_moai: TEXT    │
-│  │  ├─ estimated_value_moai: FLOAT          │
-│  │  ├─ estimated_time_moai: VARCHAR         │
-│  │  ├─ terms_conditions_moai: TEXT          │
-│  │  ├─ status: VARCHAR (pending/...)        │
-│  │  ├─ created_at: DATETIME                 │
-│  │  └─ updated_at: DATETIME                 │
-│  │                                          │
-│  ├─ TABLE: projects                         │
-│  │  ├─ id: UUID (PK)                        │
-│  │  ├─ name: VARCHAR                        │
-│  │  ├─ client_name: VARCHAR                 │
-│  │  ├─ proposal_id: UUID (FK)               │
-│  │  ├─ status: VARCHAR                      │
-│  │  ├─ progress: INTEGER (0-100)            │
-│  │  ├─ started_at: DATETIME                 │
-│  │  ├─ completed_at: DATETIME (NULL)        │
-│  │  └─ created_at: DATETIME                 │
-│  │                                          │
-│  └─ Outras tabelas...                       │
-│     (documentation, chat_messages, etc)     │
-│                                              │
-└──────────────────────────────────────────────┘
-```
-
----
-
-## 🎨 Paleta de Cores
+## Fluxo de Geracao de Proposta
 
 ```
-┌──────────────────────────────────────────┐
-│         TEMA COGNITOLINK V2.0             │
-├──────────────────────────────────────────┤
-│                                          │
-│  PRIMARY                                 │
-│  ████ #1081BA  (Azul Principal)         │
-│                                          │
-│  PRIMARY_DARK                            │
-│  ████ #0E6DA0  (Azul Escuro)           │
-│                                          │
-│  PRIMARY_LIGHT                           │
-│  ████ #1AA4FF  (Azul Claro)            │
-│                                          │
-│  SUCCESS                                 │
-│  ████ #51CF66  (Verde)                  │
-│                                          │
-│  ACCENT (DANGER)                         │
-│  ████ #FF6B6B  (Vermelho)               │
-│                                          │
-│  WARNING                                 │
-│  ████ #FFD43B  (Amarelo)                │
-│                                          │
-│  BG_DARK                                 │
-│  ████ #16171C  (Preto/Fundo)            │
-│                                          │
-│  BG_SECONDARY                            │
-│  ████ #2D3038  (Cinza Escuro)           │
-│                                          │
-│  TEXT_LIGHT                              │
-│  ████ #AFB1B0  (Cinza Claro)            │
-│                                          │
-│  TEXT_PRIMARY                            │
-│  ████ #FFFFFF  (Branco)                 │
-│                                          │
-└──────────────────────────────────────────┘
+Usuario -> Entrada de Requisitos (CognitoLink)
+   -> ANP orquestra ARA + AAD + AGP
+   -> MOAI cria Proposal
+   -> Proposta aparece na Central de Aprovacoes
 ```
 
----
-
-## 🔧 Componentes UI Melhorados
-
-### 1. Card Component
-```
-┌─────────────────────────────────┐
-│ ┌─── HEADER ─────────────────┐ │
-│ │ 📊 Progresso: 65%          │ │
-│ └────────────────────────────┘ │
-│                                 │
-│ ████████████░░░░  65%          │
-│                                 │
-│ Última atualização: hoje        │
-└─────────────────────────────────┘
-```
-
-### 2. Tabbed Interface
-```
-┌─────────────────────────────────┐
-│ ⏳ Pendentes (5) ✅ Aprovadas (8) │
-│ ❌ Rejeitadas (2)                │
-├─────────────────────────────────┤
-│                                 │
-│ [Proposta 1]  [Botões de ação]  │
-│ [Proposta 2]  [Botões de ação]  │
-│ [Proposta 3]  [Botões de ação]  │
-│                                 │
-└─────────────────────────────────┘
-```
-
-### 3. Form Group
-```
-┌─────────────────────────────────┐
-│ ### 📋 Seção Básica             │
-│                                 │
-│ 🏢 Nome do Projeto *            │
-│ [________________________]      │
-│                                 │
-│ 👤 Nome do Cliente *            │
-│ [________________________]      │
-│                                 │
-│ 🎯 Público-alvo                 │
-│ [________________________]      │
-│                                 │
-└─────────────────────────────────┘
-```
-
----
-
-## 📈 Fluxo de Edição de Projeto
+## Fluxo Pos-Aprovacao
 
 ```
-┌──────────────────────────────┐
-│ Usuário em: Gestão de Proj   │
-│ Clica: ✏️ Editar              │
-└──────────┬───────────────────┘
-           │
-           ↓
-    ┌──────────────────┐
-    │ Aba: ✏️ Editar   │
-    └────────┬─────────┘
-             │
-             ├─ Seção: 📝 Dados Básicos
-             │  ├─ Nome do Projeto
-             │  ├─ Nome do Cliente
-             │  ├─ Status (select)
-             │  └─ Progresso (slider)
-             │
-             └─ Seção: 🔧 Proposta
-                ├─ Título
-                ├─ Problema
-                ├─ Solução
-                ├─ Escopo
-                ├─ Tecnologias
-                ├─ Estimativas
-                └─ Termos
-           │
-           ↓ (Clica: 💾 Salvar)
-      ┌─────────────┐
-      │ MOAI Backend│
-      │ (MOAI.py)   │
-      └────┬────────┘
-           │
-           ├─ Update projeto
-           ├─ Update proposta
-           └─ Return: OK
-           │
-           ↓
-    ┌─────────────────┐
-    │ ✅ Atualizado   │
-    │ Página recarrega│
-    └─────────────────┘
+Proposta aprovada
+   -> Projeto criado
+   -> AID provisiona ambiente
+   -> AID configura backups
+   -> ADE-X gera codigo inicial
+   -> Projeto avanca para 10% de progresso
 ```
 
----
+## Fluxos Sob Demanda
 
-## 🔐 Validação de Entrada - Camadas
+- **Relatorios**: AQT, ASE e AMS geram relatorios quando solicitados.
+- **Documentacao**: ADO gera documentos (tecnico/manual) conforme demanda.
+- **Codigo**: ADE-X gera novos arquivos e o usuario pode criar workspaces de teste.
 
-```
-┌─────────────────────────────────────────────────┐
-│ INPUT VALIDATION LAYERS                         │
-├─────────────────────────────────────────────────┤
-│                                                 │
-│ LAYER 1: Frontend (Streamlit)                   │
-│ ├─ Check empty fields                          │
-│ ├─ Show error if empty                         │
-│ └─ Don't send if invalid                       │
-│                                                 │
-│ LAYER 2: Processing (ANP Agent)                │
-│ ├─ Process request with LLM                    │
-│ ├─ Get result dict (potentially with None)     │
-│ ├─ Convert: None → "" (for all string fields)  │
-│ └─ Return guaranteed string values             │
-│                                                 │
-│ LAYER 3: Orchestration (MOAI Backend)          │
-│ ├─ Receive processed dict                      │
-│ ├─ Use fallback: value or ""                   │
-│ ├─ Create Proposal object                      │
-│ └─ Pydantic validates types                    │
-│                                                 │
-│ LAYER 4: Database (Pydantic/SQLite)            │
-│ ├─ Final validation by Pydantic                │
-│ ├─ Reject if None for required str             │
-│ ├─ Store valid data                            │
-│ └─ Return success/failure                      │
-│                                                 │
-└─────────────────────────────────────────────────┘
-```
+## Modulos da Interface (CognitoLink)
 
----
+- Dashboard Executivo
+- Entrada de Requisitos
+- Central de Aprovacoes
+- Linha do Tempo do Projeto
+- Gestao de Projetos
+- Relatorios Detalhados
+- Comunicacao com MOAI
+- Modulo de Documentacao
+- Visualizador de Codigo
+- Gestao de Infraestrutura e Backup
+- Sobre
 
-## 📱 Responsividade
+## Agentes e Responsabilidades
 
-```
-┌─────────────────────────────────┐
-│       DESKTOP (1920px)          │
-│  ┌─────────────┬────────────┐  │
-│  │   Col 1     │   Col 2    │  │
-│  ├─────────────┼────────────┤  │
-│  │   Col 3     │   Col 4    │  │
-│  └─────────────┴────────────┘  │
-└─────────────────────────────────┘
+- **ARA**: analise e refinamento de requisitos.
+- **AAD**: arquitetura, stack e modularizacao.
+- **AGP**: estimativas de custo, prazo e marcos.
+- **ANP**: compilacao da proposta comercial.
+- **ADE-X**: geracao de codigo.
+- **AQT**: relatorio de qualidade/testes.
+- **ASE**: relatorio de seguranca.
+- **ADO**: documentacao tecnica/usuario.
+- **AMS**: monitoramento.
+- **AID**: infraestrutura e backups.
 
-┌─────────────────────────────┐
-│     TABLET (768px)          │
-│  ┌──────────────────────┐  │
-│  │      Col 1/2         │  │
-│  ├──────────────────────┤  │
-│  │      Col 3/4         │  │
-│  └──────────────────────┘  │
-└─────────────────────────────┘
+## Banco de Dados (SQLite)
 
-┌─────────────────┐
-│   MOBILE (480px)│
-│  ┌────────────┐ │
-│  │   Col 1    │ │
-│  ├────────────┤ │
-│  │   Col 2    │ │
-│  ├────────────┤ │
-│  │   Col 3    │ │
-│  ├────────────┤ │
-│  │   Col 4    │ │
-│  └────────────┘ │
-└─────────────────┘
-```
+Tabelas principais:
 
----
+- `proposals`
+- `projects`
+- `generated_code`
+- `quality_reports`
+- `security_reports`
+- `documentation`
+- `monitoring_summaries`
+- `chat_history`
+- `moai_logs`
+- `test_workspaces`
 
-## 🚀 Deployment Architecture
+## Workspaces de Teste
 
 ```
-┌───────────────────────────────────────┐
-│        PRODUCTION DEPLOYMENT          │
-├───────────────────────────────────────┤
-│                                       │
-│  ┌─────────────────────────────────┐ │
-│  │  Streamlit Application          │ │
-│  │  (cognitolink.py)               │ │
-│  │  ├─ Flask/Uvicorn running       │ │
-│  │  └─ Port 8501                   │ │
-│  └────────────┬────────────────────┘ │
-│               │                       │
-│  ┌────────────┴────────────────────┐ │
-│  │ Backend Services                │ │
-│  │  ├─ MOAI (orchestrator)          │ │
-│  │  ├─ ANP Agent (processor)        │ │
-│  │  └─ Other Agents (10 total)      │ │
-│  └────────────┬────────────────────┘ │
-│               │                       │
-│  ┌────────────┴────────────────────┐ │
-│  │ LLM Services (Ollama)           │ │
-│  │  ├─ llama3 (port 11434)         │ │
-│  │  ├─ mistral                     │ │
-│  │  └─ codellama                   │ │
-│  └────────────┬────────────────────┘ │
-│               │                       │
-│  ┌────────────┴────────────────────┐ │
-│  │ Data Layer                      │ │
-│  │  └─ synapse_forge.db (SQLite3)  │ │
-│  └─────────────────────────────────┘ │
-│                                       │
-└───────────────────────────────────────┘
+ADE-X gera codigo -> Visualizador de Codigo
+   -> TestWorkspaceManager cria workspace isolado
+   -> venv + requirements + comandos de execucao
+   -> opcional: build de executavel (Python)
 ```
-
----
-
-## 📚 Referência Rápida de Arquivos
-
-```
-SForge1/
-├── cognitolink.py              (Main app - 1000+ linhas)
-│   ├─ requirements_entry_page()
-│   ├─ approvals_center_page()
-│   ├─ project_management_page()
-│   └─ Outras pages (dashboard, chat, docs, etc)
-│
-├── streamlit_theme.py          (NOVO - 400 linhas)
-│   ├─ apply_custom_theme()
-│   ├─ format_currency()
-│   ├─ format_status()
-│   └─ CSS customizado
-│
-├── style.css                   (Melhorado - 300+ linhas)
-│   ├─ CSS Variables
-│   ├─ Componentes
-│   ├─ Animações
-│   └─ Responsividade
-│
-├── MOAI.py                     (Backend - modificado)
-│   └─ create_proposal() - Fallback operator (or "")
-│
-├── agent_anp.py                (Agent - modificado)
-│   └─ generate_proposal_content() - None → ""
-│
-├── data_models.py              (Models - sem mudanças)
-│   └─ Proposal model (str fields)
-│
-└── Documentação:
-    ├── MELHORIAS_INTERFACE_V1.md  (Técnica)
-    ├── CHECKLIST_TESTES.md         (Testes)
-    ├── GUIA_USUARIO.md             (Como usar)
-    ├── RESUMO_EXECUTIVO.md         (Visão geral)
-    └── ARQUITETURA_DIAGRAMAS.md    (Este arquivo)
-```
-
----
-
-**Diagrama Atualizado**: 2024
-**Versão**: 2.0
-**Compatibilidade**: Python 3.12+, Streamlit 1.52.0+, Pydantic 2.12+
 
