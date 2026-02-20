@@ -3,7 +3,7 @@ import logging
 import json
 import random
 from typing import Dict, Any, List, cast # Adicionado 'cast'
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from llm_simulator import LLMSimulator, LLMConnectionError, LLMGenerationError
 from agent_models import get_agent_model
 
@@ -17,6 +17,14 @@ class QualityReportOutput(BaseModel):
     failed_tests: int = Field(description="Número de testes que falharam.")
     test_results: List[Dict[str, str]] = Field(description="Detalhes de cada teste (nome, status, mensagem).")
     recommendations: List[str] = Field(description="Recomendações para melhoria da qualidade.")
+
+    @field_validator("total_tests", "passed_tests", "failed_tests", mode="before")
+    @classmethod
+    def coerce_null_ints(cls, v):
+        # Some LLMs emit null for numeric fields; coerce to 0 for stability.
+        if v is None:
+            return 0
+        return v
 
 class AgentAQT:
     def __init__(self, llm_simulator: LLMSimulator):
@@ -48,7 +56,7 @@ class AgentAQT:
         Snippets de Código (visão geral):
         {[c.get('filename', 'N/A') for c in code_snippets]}
 
-        Sua resposta deve ser um objeto JSON.
+        Sua resposta deve ser um objeto JSON. Os campos total_tests, passed_tests e failed_tests devem ser inteiros (nunca null).
         """
 
         messages = [
