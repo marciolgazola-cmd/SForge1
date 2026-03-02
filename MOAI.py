@@ -791,14 +791,22 @@ class SynapseForgeBackend:
             contextual_description = self._build_code_generation_brief(project, description)
             # Assumimos que ADEXAgent.generate_code retorna um Dict[str, Any]
             code_result_dict = self.adex_agent.generate_code(project.name, project.client_name, contextual_description)
-            
-            if code_result_dict.get('content'):
+
+            # ADE-X pode retornar erro estruturado; não persistir como snippet válido.
+            if code_result_dict.get("error"):
+                return {
+                    "success": False,
+                    "message": code_result_dict.get("message", "ADE-X falhou ao gerar código."),
+                }
+
+            generated_content = code_result_dict.get("content")
+            if isinstance(generated_content, str) and generated_content.strip():
                 generated_code_obj = GeneratedCode(
                     id=str(uuid.uuid4()),
                     project_id=project_id,
                     filename=code_result_dict.get('filename', filename),
                     language=code_result_dict.get('language', language),
-                    content=code_result_dict['content'],
+                    content=generated_content,
                     description=code_result_dict.get('description', description),
                     generated_at=datetime.datetime.now()
                 )
@@ -806,7 +814,13 @@ class SynapseForgeBackend:
                 self._add_moai_log("CODE_GENERATED_ON_DEMAND", f"Código '{generated_code_obj.filename}' gerado para {project.name}.", project_id=project_id, agent_id="ADE-X")
                 return {"success": True, "message": f"Código gerado e salvo: {generated_code_obj.filename}"}
             else:
-                return {"success": False, "message": f"ADE-X não gerou conteúdo de código. Erro: {code_result_dict.get('description', 'Conteúdo vazio.')}"}
+                return {
+                    "success": False,
+                    "message": code_result_dict.get(
+                        "message",
+                        "ADE-X não gerou conteúdo de código válido.",
+                    ),
+                }
         except Exception as e:
             logger.error(f"MOAI: Falha ao gerar código para projeto {project_id}: {e}")
             self._add_moai_log("CODE_GEN_FAILED_ON_DEMAND", f"Falha ao gerar código para {project_id}. Erro: {e}", project_id=project_id, agent_id="ADE-X", status="ERROR")

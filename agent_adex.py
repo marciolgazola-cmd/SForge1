@@ -108,7 +108,23 @@ class AgentADEX:
             return normalized_output.model_dump() # Converte o modelo Pydantic para dicionário
         except (LLMConnectionError, LLMGenerationError) as e:
             logger.error(f"AgentADEX: Falha ao gerar código com o LLM {self.model_name}. Erro: {e}")
-            return {"error": str(e), "message": f"Falha na geração de código: {e}", "filename": "error.txt", "language": "text", "content": "# Erro ao gerar código", "description": ""}
+            # Em caso de erro, não retornar conteúdo de código para evitar falso positivo no MOAI.
+            return {
+                "error": str(e),
+                "message": f"Falha na geração de código: {e}",
+                "filename": "error.txt",
+                "language": "text",
+                "content": "",
+                "description": "",
+            }
         except Exception as e:
             logger.error(f"AgentADEX: Erro inesperado ao gerar código: {e}")
-            return {"error": str(e), "message": f"Erro inesperado na geração de código: {e}", "filename": "error.txt", "language": "text", "content": "# Erro inesperado", "description": ""}
+            # Em caso de erro inesperado, também evita persistência de conteúdo inválido.
+            return {
+                "error": str(e),
+                "message": f"Erro inesperado na geração de código: {e}",
+                "filename": "error.txt",
+                "language": "text",
+                "content": "",
+                "description": "",
+            }
