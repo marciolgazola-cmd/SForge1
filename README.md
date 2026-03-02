@@ -32,6 +32,12 @@ streamlit run cognitolink.py
 
 Acesse: `http://localhost:8501`
 
+Opcao recomendada (garante venv + dependencias corretas):
+
+```bash
+./start_cognitolink.sh
+```
+
 ## Estrutura principal
 
 - `cognitolink.py`: interface Streamlit
@@ -41,6 +47,13 @@ Acesse: `http://localhost:8501`
 - `database_manager.py`: persistencia SQLite
 - `llm_simulator.py`: integracao com Ollama
 - `test_workspace_manager.py`: workspaces isolados para testes de snippets
+- `components/`: design system e componentes visuais reutilizáveis
+  - `components/ui/design_tokens.py`: paleta e tokens (equivalente Tailwind config)
+  - `components/ui/design_system.py`: layout raiz visual (tema, cards, tipografia)
+  - `components/layout/sidebar.py`: navegação lateral
+  - `components/layout/topbar.py`: cabeçalho com busca/comando/usuário
+  - `components/marketing/landing.py`: página pública de landing
+  - `components/auth/auth_views.py`: telas de login/registro
 
 ## Documentacao
 
@@ -56,4 +69,3 @@ Acesse: `http://localhost:8501`
 - `ollama_env_setup.sh`: variaveis de ambiente do Ollama
 - `sforge_commands.sh`: comandos auxiliares
 - `upgrade_mixtral.sh`: helper para atualizar modelo
-

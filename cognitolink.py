@@ -1,3 +1,4 @@
+# cognitolink.py
 import streamlit as st
 import streamlit.components.v1 as components
 import datetime
@@ -7,18 +8,63 @@ import pandas as pd
 import plotly.express as px
 from typing import List, Dict, Any, Optional
 import json
+import traceback
 
-# Importa a classe SynapseForgeBackend corretamente, agora do arquivo MOAI
-from MOAI import SynapseForgeBackend
-# Importa as exceções personalizadas para tratamento específico
-from llm_simulator import LLMConnectionError, LLMGenerationError
-# Importa os modelos de dados
-from data_models import Proposal, Project, Documentation, ChatMessage, MOAILog
-# Importa o módulo de tema customizado
-from streamlit_theme import apply_custom_theme, format_status, create_card # Assumindo que estas funções existem e são úteis
+from components.ui.design_system import apply_design_system
+from components.layout.topbar import render_topbar
+from components.layout.sidebar import render_sidebar
+from components.marketing.landing import render_landing
+from components.auth.auth_views import render_login, render_register
 
-# --- Aplicar Tema Customizado ---
-apply_custom_theme()
+# Importa backend/modelos com fallback seguro para evitar crash total da UI
+BACKEND_IMPORT_ERROR: Optional[Exception] = None
+BACKEND_IMPORT_TRACE = ""
+
+# Fallback definitions for exceptions
+class LLMConnectionFallbackError(Exception):
+    pass
+
+class LLMGenerationFallbackError(Exception):
+    pass
+
+
+LLM_ERRORS_TO_HANDLE: tuple[type[BaseException], ...] = (
+    LLMConnectionFallbackError,
+    LLMGenerationFallbackError,
+)
+
+try:
+    # Importa a classe SynapseForgeBackend corretamente, agora do arquivo MOAI
+    from MOAI import SynapseForgeBackend
+    # Importa os modelos de dados
+    from data_models import Proposal, Project, Documentation, ChatMessage, MOAILog
+    # Importa as exceções personalizadas para tratamento específico.
+    try:
+        from llm_simulator import (
+            LLMConnectionError as SimulatorLLMConnectionError,
+            LLMGenerationError as SimulatorLLMGenerationError,
+        )
+        LLM_ERRORS_TO_HANDLE = (
+            SimulatorLLMConnectionError,
+            SimulatorLLMGenerationError,
+        )
+    except ImportError:
+        pass  # Usa os fallbacks definidos acima
+except Exception as exc:
+    BACKEND_IMPORT_ERROR = exc
+    BACKEND_IMPORT_TRACE = traceback.format_exc()
+
+# --- Estado visual global ---
+if 'ui_theme' not in st.session_state:
+    st.session_state.ui_theme = "dark"
+if 'ui_density' not in st.session_state:
+    st.session_state.ui_density = "comfortable"
+
+# --- Aplicar Design System ---
+apply_design_system(
+    theme=st.session_state.ui_theme,
+    density=st.session_state.ui_density,
+)
 
 # Força idioma pt-BR e remove sublinhado de correção ortográfica em inputs/textarea
 components.html("""
@@ -56,7 +102,57 @@ div[data-testid="metric-container"] [data-testid="stMetricLabel"] p {
 # --- Inicializa o backend (Singleton) ---
 # A inicialização do SynapseForgeBackend (MOAI) agora lida com a conexão Ollama
 # e a inicialização de dados de exemplo de forma mais robusta.
-backend = SynapseForgeBackend()
+# `Any` evita falsos positivos de Optional no type checker, pois o backend é
+# carregado dinamicamente com fallback e o fluxo principal já faz guarda com st.stop().
+backend: Any = None
+backend_init_error: Optional[Exception] = None
+backend_init_trace = ""
+if BACKEND_IMPORT_ERROR is None:
+    try:
+        backend = SynapseForgeBackend()
+    except Exception as exc:
+        backend_init_error = exc
+        backend_init_trace = traceback.format_exc()
+
+
+def render_startup_recovery_page():
+    """Renderiza página de recuperação quando backend/dependências falham."""
+    st.title("⚠️ CognitoLink em modo de recuperação")
+    st.error("A interface iniciou, mas o backend MOAI não foi carregado.")
+    st.markdown(
+        """
+        ### Como corrigir rapidamente
+        1. Ative o ambiente virtual do projeto.
+        2. Instale dependências.
+        3. Rode o Streamlit pelo `venv`.
+        """
+    )
+    st.code(
+        "\n".join(
+            [
+                "cd /home/marcio-gazola/SForge1",
+                "source venv/bin/activate",
+                "pip install -r requirements.txt",
+                "streamlit run cognitolink.py",
+            ]
+        ),
+        language="bash",
+    )
+    st.markdown("Ou execute direto o script de bootstrap: `./start_cognitolink.sh`")
+
+    if BACKEND_IMPORT_ERROR is not None:
+        st.subheader("Erro ao importar backend/dependências")
+        st.code(f"{type(BACKEND_IMPORT_ERROR).__name__}: {BACKEND_IMPORT_ERROR}")
+        with st.expander("Stack trace de importação"):
+            st.code(BACKEND_IMPORT_TRACE)
+
+    if backend_init_error is not None:
+        st.subheader("Erro ao inicializar backend")
+        st.code(f"{type(backend_init_error).__name__}: {backend_init_error}")
+        with st.expander("Stack trace de inicialização"):
+            st.code(backend_init_trace)
+
+    st.info("Após corrigir o ambiente, recarregue a página.")
 
 # --- Funções Auxiliares ---
 def format_currency(value: Optional[float]) -> str:
@@ -68,9 +164,11 @@ def format_currency(value: Optional[float]) -> str:
 # --- Inicializa o estado da aplicação (session_state) ---
 # Garante que as variáveis de estado existam ao iniciar ou recarregar a aplicação.
 if 'current_page' not in st.session_state:
-    st.session_state.current_page = "dashboard"
+    st.session_state.current_page = "landing"
 if 'last_chat_message_time' not in st.session_state:
     st.session_state.last_chat_message_time = datetime.datetime.now()
+if 'is_authenticated' not in st.session_state:
+    st.session_state.is_authenticated = False
 
 # --- Funções para Navegação ---
 def navigate_to(page_name: str):
@@ -194,7 +292,7 @@ def requirements_entry_page():
                         new_proposal = backend.create_proposal(req_data, initial_content=proposal_content_dict)
                     st.success(f"✅ Proposta '{new_proposal.title}' gerada com sucesso! ID: {new_proposal.id[:8]}... Enviada para Central de Aprovações.")
                     navigate_to("aprovacoes")
-                except (LLMConnectionError, LLMGenerationError) as e:
+                except LLM_ERRORS_TO_HANDLE as e:
                     # Captura erros específicos do LLM e fornece feedback útil
                     st.error(f"❌ Erro ao gerar proposta: {e}. Verifique a conexão com o LLM (Ollama) e se o modelo está baixado.")
                 except Exception as e:
@@ -1174,54 +1272,103 @@ def about_page():
     st.markdown("--- \n _Impulsionando o futuro da tecnologia com inteligência artificial._")
 
 
-# --- Sidebar de Navegação ---
-with st.sidebar:
-    # st.image("logo_sforge.jpg", use_column_width=True) # Exemplo de imagem, se disponível
-    st.title("✨ CognitoLink")
-    st.markdown("--- ✨ Visionary Command Center ✨ ---")
+def settings_page():
+    """Renderiza página de configurações de interface e usuário."""
+    st.header("🛠️ Configurações")
+    tab_user, tab_ui = st.tabs(["Dados do Usuário", "Preferências de Interface"])
 
-    st.subheader("Navegação Principal")
-    
-    # Botões de navegação, usando navigate_to para mudar a página
-    if st.button("🌟 Dashboard Executivo", key="btn_dashboard", use_container_width=True):
-        navigate_to("dashboard")
-    
-    if st.button("📝 Entrada de Requisitos", key="btn_requisitos", use_container_width=True):
-        navigate_to("requisitos")
-    
-    pending_proposals_count = backend.get_pending_proposals() # Exibe a contagem de propostas pendentes
-    if st.button(f"✅ Central de Aprovações ({pending_proposals_count})", key="btn_aprovacoes", use_container_width=True):
-        navigate_to("aprovacoes")
-    
-    if st.button("⏳ Linha do Tempo do Projeto", key="btn_timeline", use_container_width=True):
-        navigate_to("timeline")
-    
-    if st.button("🚧 Gestão de Projetos", key="btn_project_management", use_container_width=True):
-        navigate_to("project_management")
-    
-    if st.button("📊 Relatórios Detalhados", key="btn_relatorios", use_container_width=True):
-        navigate_to("relatorios")
-    
-    if st.button("💬 Comunicação com MOAI", key="btn_chat_moai", use_container_width=True):
-        navigate_to("chat_moai")
-    
-    if st.button("📚 Módulo de Documentação", key="btn_documentation", use_container_width=True):
-        navigate_to("documentation")
-    
-    if st.button("💻 Visualizador de Código", key="btn_code_viewer", use_container_width=True):
-        navigate_to("code_viewer")
-    
-    if st.button("⚙️ Gestão de Infraestrutura e Backup", key="btn_infra_backup", use_container_width=True):
-        navigate_to("infra_backup")
-    
-    st.markdown("---")
-    
-    if st.button("ℹ️ Sobre o CognitoLink", key="btn_sobre", use_container_width=True):
-        navigate_to("sobre")
+    with tab_user:
+        with st.form("settings_user_form"):
+            st.markdown("#### Perfil")
+            name = st.text_input("Nome", value=st.session_state.get("profile_name", "Marcio Gazola"))
+            email = st.text_input("Email", value=st.session_state.get("profile_email", "marcio@empresa.com"))
+            role = st.text_input("Cargo", value=st.session_state.get("profile_role", "Chief Visionary Officer"))
+            save_user = st.form_submit_button("Salvar dados", type="primary")
+            if save_user:
+                st.session_state.profile_name = name
+                st.session_state.profile_email = email
+                st.session_state.profile_role = role
+                st.success("Dados do usuário atualizados.")
 
-# --- Roteamento de Páginas (Conteúdo Principal) ---
-# O conteúdo principal é renderizado com base na página atualmente selecionada no session_state.
-if st.session_state.current_page == "dashboard":
+    with tab_ui:
+        st.markdown("#### Tema")
+        selected_theme = st.radio(
+            "Modo de cor",
+            options=["dark", "light"],
+            index=0 if st.session_state.ui_theme == "dark" else 1,
+            format_func=lambda x: "Escuro" if x == "dark" else "Claro",
+            horizontal=True,
+        )
+        if selected_theme != st.session_state.ui_theme:
+            st.session_state.ui_theme = selected_theme
+            st.rerun()
+
+        st.markdown("#### Densidade")
+        selected_density = st.radio(
+            "Espaçamento da interface",
+            options=["compact", "comfortable", "spacious"],
+            index=["compact", "comfortable", "spacious"].index(st.session_state.ui_density),
+            format_func=lambda x: {
+                "compact": "Compacto",
+                "comfortable": "Confortável",
+                "spacious": "Espaçado",
+            }[x],
+            horizontal=True,
+        )
+        if selected_density != st.session_state.ui_density:
+            st.session_state.ui_density = selected_density
+            st.rerun()
+
+        st.info("Em telas mobile, use o ícone de menu nativo do Streamlit para abrir/fechar a sidebar.")
+
+
+# Interrompe fluxo principal se backend não foi carregado.
+if backend is None:
+    render_startup_recovery_page()
+    st.stop()
+
+# --- Sidebar e Roteamento ---
+pending_proposals_count = backend.get_pending_proposals()
+selected_page = render_sidebar(st.session_state.current_page, pending_count=pending_proposals_count)
+if selected_page != st.session_state.current_page:
+    st.session_state.current_page = selected_page
+    st.rerun()
+
+page_meta = {
+    "landing": ("Landing", "Experiência pública no estilo SaaS/developer tool."),
+    "login": ("Autenticação", "Acesse seu workspace CognitoLink."),
+    "register": ("Registro", "Crie acesso para sua equipe."),
+    "dashboard": ("Dashboard Executivo", "Métricas e panorama operacional do MOAI."),
+    "requisitos": ("Entrada de Requisitos", "Capture contexto de negócio para gerar propostas."),
+    "aprovacoes": ("Central de Aprovações", "Revise propostas antes de orquestrar entregas."),
+    "timeline": ("Linha do Tempo do Projeto", "Acompanhe marcos e fases dos projetos."),
+    "project_management": ("Gestão de Projetos", "Controle status, escopo e revisões."),
+    "relatorios": ("Relatórios Detalhados", "Comercial, qualidade, segurança e monitoramento."),
+    "chat_moai": ("Comunicação com MOAI", "Canal direto com o orquestrador."),
+    "documentation": ("Módulo de Documentação", "Base viva de documentação por projeto."),
+    "code_viewer": ("Visualizador de Código", "Explore artefatos e snippets gerados."),
+    "infra_backup": ("Infraestrutura e Backup", "Status de ambiente e rotinas de backup."),
+    "settings": ("Configurações", "Tema, densidade e dados de usuário."),
+    "sobre": ("Sobre o CognitoLink", "Missão e contexto da Synapse Forge."),
+}
+
+title, subtitle = page_meta.get(
+    st.session_state.current_page,
+    ("CognitoLink", "Workspace da Synapse Forge"),
+)
+render_topbar(
+    title=title,
+    subtitle=subtitle,
+    user_name=st.session_state.get("profile_name", "CVO"),
+)
+
+if st.session_state.current_page == "landing":
+    render_landing()
+elif st.session_state.current_page == "login":
+    render_login()
+elif st.session_state.current_page == "register":
+    render_register()
+elif st.session_state.current_page == "dashboard":
     dashboard_page()
 elif st.session_state.current_page == "requisitos":
     requirements_entry_page()
@@ -1241,5 +1388,7 @@ elif st.session_state.current_page == "infra_backup":
     infra_backup_management_page()
 elif st.session_state.current_page == "documentation":
     documentation_page()
+elif st.session_state.current_page == "settings":
+    settings_page()
 elif st.session_state.current_page == "sobre":
     about_page()

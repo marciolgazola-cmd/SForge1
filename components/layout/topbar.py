@@ -1,0 +1,34 @@
+import streamlit as st
+
+
+def render_topbar(title: str, subtitle: str = "", user_name: str = "CVO") -> str:
+    st.markdown("<div class='sf-topbar'>", unsafe_allow_html=True)
+    left, middle, right = st.columns([1.3, 1.4, 0.7])
+    with left:
+        st.markdown(
+            f"""
+            <div class="sf-chip">Workspace</div>
+            <div style="font-size:1.1rem;font-weight:700;margin-top:.35rem;">{title}</div>
+            <div class="sf-muted" style="font-size:.9rem;">{subtitle}</div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with middle:
+        query = st.text_input(
+            "Buscar",
+            key=f"search_{title}",
+            placeholder="Buscar comandos, projetos, logs...",
+            label_visibility="collapsed",
+        )
+    with right:
+        st.markdown(
+            f"""
+            <div style="display:flex;justify-content:flex-end;align-items:center;gap:.6rem;flex-wrap:wrap;">
+                <span class="sf-chip">⌘K</span>
+                <span class="sf-chip">👤 {user_name}</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    st.markdown("</div>", unsafe_allow_html=True)
+    return query

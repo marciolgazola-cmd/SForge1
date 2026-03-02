@@ -1,0 +1,47 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  @apply bg-bg-900 text-slate-200 antialiased;
+  background-image: radial-gradient(circle at 20% -20%, rgba(61, 123, 253, 0.16), transparent 35%);
+}
+
+.light body {
+  @apply bg-slate-100 text-slate-900;
+  background-image: radial-gradient(circle at 20% -20%, rgba(45, 88, 190, 0.12), transparent 35%);
+}
+
+.light .bg-panel-900 {
+  background-color: rgb(255 255 255 / 1);
+}
+
+.light .bg-panel-800,
+.light .bg-panel-800\/60 {
+  background-color: rgb(241 245 249 / 1);
+}
+
+.light .border-slate-800,
+.light .border-slate-700 {
+  border-color: rgb(203 213 225 / 1);
+}
+
+.light .text-slate-100,
+.light .text-slate-200,
+.light .text-slate-300 {
+  color: rgb(15 23 42 / 1);
+}
+
+.light .text-slate-400,
+.light .text-slate-500 {
+  color: rgb(71 85 105 / 1);
+}
