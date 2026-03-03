@@ -69,3 +69,30 @@ Opcao recomendada (garante venv + dependencias corretas):
 - `ollama_env_setup.sh`: variaveis de ambiente do Ollama
 - `sforge_commands.sh`: comandos auxiliares
 - `upgrade_mixtral.sh`: helper para atualizar modelo
+
+## Troubleshooting ADE-X
+
+Quando o ADE-X falhar na geracao via LLM, o backend agora tenta fallback local para manter a produtividade.
+
+Checklist rapido:
+
+1. Verifique se o modelo do ADE-X existe no Ollama:
+```bash
+ollama list
+```
+Confirme o modelo configurado em `agent_models.py` para `ADE-X` (padrao: `codellama:13b`).
+
+2. Verifique conectividade com Ollama:
+```bash
+curl -s http://localhost:11434/api/tags
+```
+
+3. Rode testes de resiliencia do ADE-X:
+```bash
+python -m unittest tests/test_agent_adex.py
+```
+
+4. Se o fallback local estiver sendo usado com frequencia:
+- revise prompt/descritivo informado no Visualizador de Codigo;
+- ajuste o modelo do agente no `agent_models.py`;
+- acompanhe logs `CODE_GEN_FAILED` e mensagens de `diagnostics` no retorno do ADE-X.

@@ -35,7 +35,10 @@ def apply_design_system(theme: str = "dark", density: str = "comfortable") -> No
     }}
 
     .stApp {{
-        background: radial-gradient(circle at 5% 0%, rgba(59,130,246,0.2), transparent 30%), var(--bg);
+        background:
+            radial-gradient(circle at 4% 0%, rgba(0,184,217,0.20), transparent 26%),
+            radial-gradient(circle at 95% 6%, rgba(0,120,255,0.14), transparent 24%),
+            linear-gradient(180deg, #070D18 0%, var(--bg) 48%, #0A1322 100%);
         color: var(--text);
     }}
 
@@ -138,11 +141,12 @@ def apply_design_system(theme: str = "dark", density: str = "comfortable") -> No
         top: 0;
         z-index: 50;
         margin-bottom: 1rem;
-        background: rgba(11,18,32,0.72);
+        background: rgba(8, 14, 26, 0.78);
         border: 1px solid var(--border);
         border-radius: 14px;
         padding: .9rem 1rem;
         backdrop-filter: blur(8px);
+        box-shadow: 0 8px 24px rgba(0, 10, 30, 0.25);
     }}
 
     .sf-chip {{

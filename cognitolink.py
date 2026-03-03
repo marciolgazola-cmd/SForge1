@@ -766,16 +766,55 @@ def code_viewer_page():
         generated_code_list = backend.get_generated_code_for_project(selected_project_id)
         selected_code = None
         if generated_code_list:
-            code_files_map = {c.filename: c for c in generated_code_list}
-            selected_code_file_name = st.selectbox("Selecione um arquivo de código:", list(code_files_map.keys()))
+            generated_code_list = sorted(generated_code_list, key=lambda c: c.generated_at, reverse=True)
+            st.caption(f"{len(generated_code_list)} snippet(s) encontrado(s) para este projeto.")
+
+            latest_structured_output = None
+            for code_item in generated_code_list:
+                if code_item.filename == "ade_output.json":
+                    try:
+                        latest_structured_output = json.loads(code_item.content)
+                    except Exception:
+                        latest_structured_output = None
+                    break
+
+            if isinstance(latest_structured_output, dict):
+                st.markdown("### 🧭 Planejamento ADE-X")
+                st.info(f"Tipo detectado: **{latest_structured_output.get('tipo_detectado', 'N/A')}**")
+
+                techs = latest_structured_output.get("tecnologias", [])
+                if isinstance(techs, list) and techs:
+                    st.markdown("**Tecnologias:** " + ", ".join(str(t) for t in techs))
+
+                ubuntu_steps = latest_structured_output.get("instrucoes_ubuntu", [])
+                windows_steps = latest_structured_output.get("instrucoes_windows", [])
+                col_u, col_w = st.columns(2)
+                with col_u:
+                    st.markdown("**Ubuntu (venv):**")
+                    if ubuntu_steps:
+                        st.code("\n".join(str(step) for step in ubuntu_steps), language="bash")
+                with col_w:
+                    st.markdown("**Windows (.exe):**")
+                    if windows_steps:
+                        st.code("\n".join(str(step) for step in windows_steps), language="bash")
+
+            code_files_map = {
+                f"{c.generated_at.strftime('%Y-%m-%d %H:%M:%S')} | {c.filename} | {c.id[:8]}...": c
+                for c in generated_code_list
+            }
+            selected_code_file_name = st.selectbox(
+                "Selecione um arquivo de código:",
+                list(code_files_map.keys())
+            )
 
             if selected_code_file_name:
                 selected_code = code_files_map[selected_code_file_name]
                 st.code(selected_code.content, language=selected_code.language)
                 st.markdown(f"**Descrição:** {selected_code.description}")
                 st.markdown(f"**Gerado em:** {selected_code.generated_at.strftime('%Y-%m-%d %H:%M:%S')}")
+                st.caption(f"ID do snippet: {selected_code.id}")
         else:
-            st.info("Nenhum código gerado para este projeto ainda.")
+            st.info(f"Nenhum código gerado para este projeto ainda. (Projeto: {selected_project_id[:8]}...)")
 
         st.markdown("---")
         st.subheader("🧪 Ambientes de Teste Isolados")
@@ -809,6 +848,11 @@ def code_viewer_page():
                         disabled=not is_python,
                         help="Disponivel apenas para Python.",
                     )
+                    include_project_files = st.checkbox(
+                        "Preparar projeto completo (todos os arquivos mais recentes)",
+                        value=True,
+                        help="Recomendado para projetos ADE-X com múltiplos arquivos/pastas.",
+                    )
                     st.caption("O executavel precisa ser montado no mesmo sistema do cliente.")
 
                     col1, col2 = st.columns(2)
@@ -817,6 +861,7 @@ def code_viewer_page():
                             st.session_state["prepare_ws_request"] = {
                                 "target_os": target_os,
                                 "build_executable": bool(build_executable and is_python),
+                                "include_project_files": bool(include_project_files),
                             }
                             st.session_state["show_prepare_ws_dialog"] = False
                             st.rerun()
@@ -835,6 +880,7 @@ def code_viewer_page():
                         selected_code.id,
                         target_os=request.get("target_os"),
                         build_executable=request.get("build_executable", False),
+                        include_project_files=request.get("include_project_files", False),
                     )
                     if result.get("success"):
                         st.success(f"Workspace criado em {result['workspace'].workspace_path}")
@@ -877,7 +923,20 @@ def code_viewer_page():
                     command_lines.append("source .venv/bin/activate")
                     if os.path.exists(req_path):
                         command_lines.append("pip install -r requirements.txt")
-                    command_lines.append(f"python src/{ws.filename}")
+                    run_ubuntu_script = os.path.join(ws.workspace_path, "scripts", "run_ubuntu.sh")
+                    run_py = os.path.join(ws.workspace_path, "run.py")
+                    app_main = os.path.join(ws.workspace_path, "app", "main.py")
+                    src_file = os.path.join(ws.workspace_path, "src", ws.filename)
+                    if os.path.exists(run_ubuntu_script):
+                        command_lines.append("bash scripts/run_ubuntu.sh")
+                    elif os.path.exists(run_py):
+                        command_lines.append("python run.py")
+                    elif os.path.exists(app_main):
+                        command_lines.append("streamlit run app/main.py")
+                    elif os.path.exists(src_file):
+                        command_lines.append(f"python src/{ws.filename}")
+                    else:
+                        command_lines.append(f"python {ws.filename}")
                 else:
                     command_lines.append("# Ajuste os comandos conforme a linguagem do snippet.")
                 st.code("\n".join(command_lines), language="bash")

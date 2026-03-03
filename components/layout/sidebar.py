@@ -24,8 +24,9 @@ NAV_ITEMS = [
 
 def render_sidebar(current_page: str, pending_count: int = 0) -> str:
     with st.sidebar:
-        st.markdown("## ✨ CognitoLink")
-        st.caption("Developer Command Center")
+        st.image("logo_sforge.jpg", use_container_width=True)
+        st.markdown("## Synapse Forge")
+        st.caption("CognitoLink | Developer Command Center")
         st.markdown("### Navegação")
 
         options = []

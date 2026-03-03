@@ -142,6 +142,81 @@ class SynapseForgeBackend:
         ])
         return "\n".join(lines)
 
+    def _build_adex_proposal_context(self, project: Project) -> Dict[str, Any]:
+        """Monta contexto estruturado da proposta para o ADE-X multi-tipo."""
+        proposal = self.db_manager.get_proposal_by_id(project.proposal_id) if project.proposal_id else None
+        if not proposal:
+            return {
+                "title": project.name,
+                "description": f"Projeto {project.name} para {project.client_name}.",
+                "scope": "",
+                "technologies": "",
+            }
+        return {
+            "title": proposal.title,
+            "description": proposal.description,
+            "scope": proposal.scope_moai,
+            "technologies": proposal.technologies_suggested_moai,
+            "requirements": proposal.requirements or {},
+        }
+
+    def _persist_adex_artifacts(
+        self,
+        project_id: str,
+        code_result: Dict[str, Any],
+        fallback_filename: str,
+        fallback_language: str,
+        fallback_description: str,
+    ) -> List[str]:
+        """Persiste arquivo principal e artefatos adicionais gerados pelo ADE-X."""
+        saved_files: List[str] = []
+        artifacts = code_result.get("artifacts") if isinstance(code_result.get("artifacts"), dict) else {}
+        now = datetime.datetime.now()
+
+        if artifacts:
+            for artifact_name, artifact_content in artifacts.items():
+                if not isinstance(artifact_name, str) or not artifact_name.strip():
+                    continue
+                if not isinstance(artifact_content, str) or not artifact_content.strip():
+                    continue
+                language = "Python" if artifact_name.endswith(".py") else (
+                    "Markdown" if artifact_name.lower().endswith(".md") or artifact_name.lower().endswith(".txt")
+                    else ("Shell" if artifact_name.endswith(".sh") else "text")
+                )
+                self.db_manager.add_generated_code(
+                    GeneratedCode(
+                        id=str(uuid.uuid4()),
+                        project_id=project_id,
+                        filename=artifact_name,
+                        language=language,
+                        content=artifact_content,
+                        description=fallback_description,
+                        generated_at=now,
+                    ).dict()
+                )
+                saved_files.append(artifact_name)
+            return saved_files
+
+        generated_content = code_result.get("content")
+        if isinstance(generated_content, str) and generated_content.strip():
+            filename = str(code_result.get("filename") or fallback_filename)
+            language = str(code_result.get("language") or fallback_language)
+            description = str(code_result.get("description") or fallback_description)
+            self.db_manager.add_generated_code(
+                GeneratedCode(
+                    id=str(uuid.uuid4()),
+                    project_id=project_id,
+                    filename=filename,
+                    language=language,
+                    content=generated_content,
+                    description=description,
+                    generated_at=now,
+                ).dict()
+            )
+            saved_files.append(filename)
+
+        return saved_files
+
     def _initialize_data(self):
         logger.info("Inicializando dados de exemplo...")
         if not self.db_manager.get_all_proposals():
@@ -239,18 +314,29 @@ class SynapseForgeBackend:
 
                 # Assumimos que ADEXAgent.generate_code retorna um Dict[str, Any]
                 initial_brief = self._build_code_generation_brief(project, "Configuração inicial do projeto (estrutura base, scripts de setup e README).")
-                code_result = self.adex_agent.generate_code(project.name, project.client_name, initial_brief)
-                if code_result.get("filename"):
-                    self.db_manager.add_generated_code(GeneratedCode(
-                        id=str(uuid.uuid4()),
+                proposal_context = self._build_adex_proposal_context(project)
+                code_result = self.adex_agent.generate_code(
+                    project.name,
+                    project.client_name,
+                    initial_brief,
+                    preferred_language="Python",
+                    proposal_context=proposal_context,
+                )
+                if not code_result.get("error"):
+                    saved_files = self._persist_adex_artifacts(
                         project_id=project_id,
-                        filename=code_result.get('filename', 'initial_config.py'),
-                        language=code_result.get('language', 'Python'),
-                        content=code_result.get('content', '# Initial configuration code'),
-                        description=code_result.get('description', 'Código de configuração inicial gerado pelo ADE-X'),
-                        generated_at=datetime.datetime.now()
-                    ).dict())
-                    self._add_moai_log("CODE_GENERATED", f"Código inicial gerado pelo ADE-X para {project.name}.", project_id=project.id, agent_id="ADE-X")
+                        code_result=code_result,
+                        fallback_filename="initial_config.py",
+                        fallback_language="Python",
+                        fallback_description="Código de configuração inicial gerado pelo ADE-X",
+                    )
+                    if saved_files:
+                        self._add_moai_log(
+                            "CODE_GENERATED",
+                            f"Código inicial gerado pelo ADE-X para {project.name}. Arquivos: {', '.join(saved_files[:5])}",
+                            project_id=project.id,
+                            agent_id="ADE-X",
+                        )
                 else:
                     logger.error(f"Falha na geração de código: {code_result.get('message', 'Erro desconhecido')}")
                     self._add_moai_log("CODE_GEN_FAILED", f"Falha na geração de código inicial para {project.name}. Erro: {code_result.get('message', 'Erro desconhecido')}", project_id=project.id, agent_id="ADE-X", status="ERROR")
@@ -482,19 +568,30 @@ class SynapseForgeBackend:
                 if project_obj:
                     # Assumimos que ADEXAgent.generate_code retorna um Dict[str, Any]
                     code_brief = self._build_code_generation_brief(project_obj, "Configuração inicial do projeto (setup de ambiente, estrutura de diretórios e ponto de entrada).")
-                    code_result = self.adex_agent.generate_code(project_obj.name, project_obj.client_name, code_brief)
-                    if code_result.get("filename"):
-                        self.db_manager.add_generated_code(GeneratedCode(
-                            id=str(uuid.uuid4()),
+                    proposal_context = self._build_adex_proposal_context(project_obj)
+                    code_result = self.adex_agent.generate_code(
+                        project_obj.name,
+                        project_obj.client_name,
+                        code_brief,
+                        preferred_language="Python",
+                        proposal_context=proposal_context,
+                    )
+                    if not code_result.get("error"):
+                        saved_files = self._persist_adex_artifacts(
                             project_id=project_id,
-                            filename=code_result.get('filename', 'initial_config.py'),
-                            language=code_result.get('language', 'Python'),
-                            content=code_result.get('content', '# Initial configuration code'),
-                            description=code_result.get('description', 'Código de configuração inicial gerado pelo ADE-X'),
-                            generated_at=datetime.datetime.now()
-                        ).dict())
-                        self._update_agent_status("ADE-X", "COMPLETED", project_id, f"Código inicial '{code_result['filename']}' gerado.")
-                        self._add_moai_log("CODE_GENERATED", f"Código inicial '{code_result['filename']}' gerado pelo ADE-X.", project_id=project_id, agent_id="ADE-X")
+                            code_result=code_result,
+                            fallback_filename="initial_config.py",
+                            fallback_language="Python",
+                            fallback_description="Código de configuração inicial gerado pelo ADE-X",
+                        )
+                        if saved_files:
+                            self._update_agent_status("ADE-X", "COMPLETED", project_id, f"Código inicial '{saved_files[0]}' gerado.")
+                            self._add_moai_log(
+                                "CODE_GENERATED",
+                                f"Código inicial '{saved_files[0]}' gerado pelo ADE-X ({len(saved_files)} arquivo(s)).",
+                                project_id=project_id,
+                                agent_id="ADE-X",
+                            )
                     else:
                         self._update_agent_status("ADE-X", "FAILED", project_id, f"Falha na geração de código inicial: {code_result.get('message', 'Erro desconhecido')}")
                         self._add_moai_log("CODE_GEN_FAILED", f"Falha na geração de código inicial. Erro: {code_result.get('message', 'Erro desconhecido')}", project_id=project_id, agent_id="ADE-X", status="ERROR")
@@ -692,6 +789,7 @@ class SynapseForgeBackend:
         code_id: str,
         target_os: Optional[str] = None,
         build_executable: bool = False,
+        include_project_files: bool = False,
     ) -> Dict[str, Any]:
         project = self.db_manager.get_project_by_id(project_id)
         if not project:
@@ -703,20 +801,46 @@ class SynapseForgeBackend:
 
         try:
             workspace_id = str(uuid.uuid4())
-            workspace_fs = self.test_workspace_manager.create_workspace(
-                workspace_id=workspace_id,
-                filename=generated_code.filename,
-                content=generated_code.content,
-                language=generated_code.language,
-                description=generated_code.description,
-            )
+            if include_project_files:
+                all_project_files = self.db_manager.get_generated_code_for_project(project_id)
+                if not all_project_files:
+                    return {"success": False, "message": "Nenhum arquivo gerado encontrado para montar o projeto completo."}
+
+                latest_by_filename: Dict[str, GeneratedCode] = {}
+                for file_obj in sorted(all_project_files, key=lambda item: item.generated_at, reverse=True):
+                    if file_obj.filename not in latest_by_filename:
+                        latest_by_filename[file_obj.filename] = file_obj
+
+                files_payload: Dict[str, Dict[str, str]] = {
+                    fname: {
+                        "content": fobj.content,
+                        "language": fobj.language,
+                        "description": fobj.description or "",
+                    }
+                    for fname, fobj in latest_by_filename.items()
+                }
+
+                workspace_fs = self.test_workspace_manager.create_project_workspace(
+                    workspace_id=workspace_id,
+                    files=files_payload,
+                    primary_filename=generated_code.filename,
+                    description=f"Projeto completo para {project.name}",
+                )
+            else:
+                workspace_fs = self.test_workspace_manager.create_workspace(
+                    workspace_id=workspace_id,
+                    filename=generated_code.filename,
+                    content=generated_code.content,
+                    language=generated_code.language,
+                    description=generated_code.description,
+                )
 
             workspace_record = TestWorkspace(
                 id=workspace_id,
                 project_id=project.id,
                 project_name=project.name,
                 code_id=generated_code.id,
-                filename=generated_code.filename,
+                filename=workspace_fs.get("run_target", generated_code.filename),
                 language=generated_code.language,
                 description=generated_code.description,
                 workspace_path=workspace_fs["workspace_path"],
@@ -726,7 +850,11 @@ class SynapseForgeBackend:
             self.db_manager.add_test_workspace(workspace_record.dict())
             self._add_moai_log(
                 "TEST_WORKSPACE_CREATED",
-                f"Workspace {workspace_id[:8]}... criado para o arquivo {generated_code.filename}.",
+                (
+                    f"Workspace {workspace_id[:8]}... criado para projeto completo ({len(files_payload)} arquivo(s))."
+                    if include_project_files
+                    else f"Workspace {workspace_id[:8]}... criado para o arquivo {generated_code.filename}."
+                ),
                 project_id=project_id,
                 agent_id="ADE-X",
             )
@@ -735,16 +863,21 @@ class SynapseForgeBackend:
                 "cd": f"cd {workspace_record.workspace_path}",
                 "activate": f"source {workspace_record.workspace_path}/.venv/bin/activate" if workspace_fs.get("venv_path") else "",
                 "install": "pip install -r requirements.txt" if workspace_fs.get("requirements_path") else "",
-                "run": f"python src/{workspace_record.filename}" if generated_code.language.lower() == "python" else "",
+                "run": workspace_fs.get(
+                    "run_command",
+                    f"python src/{workspace_record.filename}" if generated_code.language.lower() == "python" else "",
+                ),
             }
 
             executable_info = {}
             if build_executable and generated_code.language.lower() == "python":
                 try:
+                    executable_target = "run.py" if include_project_files else generated_code.filename
                     executable_info = self.test_workspace_manager.prepare_executable(
                         workspace_path=workspace_fs["workspace_path"],
-                        filename=generated_code.filename,
+                        filename=executable_target,
                         target_os=target_os or "",
+                        source_dir="" if include_project_files else "src",
                     )
                 except Exception as e:
                     executable_info = {
@@ -790,7 +923,14 @@ class SynapseForgeBackend:
         try:
             contextual_description = self._build_code_generation_brief(project, description)
             # Assumimos que ADEXAgent.generate_code retorna um Dict[str, Any]
-            code_result_dict = self.adex_agent.generate_code(project.name, project.client_name, contextual_description)
+            proposal_context = self._build_adex_proposal_context(project)
+            code_result_dict = self.adex_agent.generate_code(
+                project.name,
+                project.client_name,
+                contextual_description,
+                preferred_language=language,
+                proposal_context=proposal_context,
+            )
 
             # ADE-X pode retornar erro estruturado; não persistir como snippet válido.
             if code_result_dict.get("error"):
@@ -799,20 +939,24 @@ class SynapseForgeBackend:
                     "message": code_result_dict.get("message", "ADE-X falhou ao gerar código."),
                 }
 
-            generated_content = code_result_dict.get("content")
-            if isinstance(generated_content, str) and generated_content.strip():
-                generated_code_obj = GeneratedCode(
-                    id=str(uuid.uuid4()),
+            saved_files = self._persist_adex_artifacts(
+                project_id=project_id,
+                code_result=code_result_dict,
+                fallback_filename=filename,
+                fallback_language=language,
+                fallback_description=code_result_dict.get("description", description),
+            )
+            if saved_files:
+                self._add_moai_log(
+                    "CODE_GENERATED_ON_DEMAND",
+                    f"{len(saved_files)} arquivo(s) gerado(s) para {project.name} via ADE-X. Principal: {saved_files[0]}",
                     project_id=project_id,
-                    filename=code_result_dict.get('filename', filename),
-                    language=code_result_dict.get('language', language),
-                    content=generated_content,
-                    description=code_result_dict.get('description', description),
-                    generated_at=datetime.datetime.now()
+                    agent_id="ADE-X",
                 )
-                self.db_manager.add_generated_code(generated_code_obj.dict())
-                self._add_moai_log("CODE_GENERATED_ON_DEMAND", f"Código '{generated_code_obj.filename}' gerado para {project.name}.", project_id=project_id, agent_id="ADE-X")
-                return {"success": True, "message": f"Código gerado e salvo: {generated_code_obj.filename}"}
+                if code_result_dict.get("fallback"):
+                    warning = code_result_dict.get("warning", "Snippet gerado por fallback local.")
+                    return {"success": True, "message": f"{len(saved_files)} arquivo(s) gerado(s). Principal: {saved_files[0]}. Aviso: {warning}"}
+                return {"success": True, "message": f"{len(saved_files)} arquivo(s) gerado(s). Principal: {saved_files[0]}"}
             else:
                 return {
                     "success": False,
