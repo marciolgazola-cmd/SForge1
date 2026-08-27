@@ -26,6 +26,16 @@ pip install -r requirements.txt
 
 ## Executar
 
+### Web UI (porta 8080)
+
+```bash
+./start_web_ui.sh
+```
+
+Acesse: `http://localhost:8080`. O script instala as dependencias Node quando necessario e aceita as variaveis `HOST` e `PORT` para personalizar o endereco.
+
+### CognitoLink (Streamlit)
+
 ```bash
 streamlit run cognitolink.py
 ```

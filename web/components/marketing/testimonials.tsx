@@ -28,7 +28,7 @@ export function Testimonials() {
       <div className="grid gap-4 md:grid-cols-3">
         {testimonials.map((item) => (
           <Card key={item.author} className="space-y-3">
-            <p className="text-sm italic text-slate-200">"{item.quote}"</p>
+            <p className="text-sm italic text-slate-200">&ldquo;{item.quote}&rdquo;</p>
             <div>
               <p className="text-sm font-semibold text-slate-100">{item.author}</p>
               <p className="text-xs text-slate-400">{item.role}</p>
